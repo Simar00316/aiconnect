@@ -114,6 +114,8 @@ async function answerQuestion({ session, tools, guard, transcript, asked, contro
     signal: controller.signal,
     ...lastTurnHooks(setTurns, controller.signal, guard),
   });
+  // A session may end a stopped answer with the text it had instead of an error; the answer still adds nothing.
+  controller.signal.throwIfAborted();
   transcript.current = [...transcript.current, asked, ...added];
 }
 
@@ -159,12 +161,14 @@ interface SendContext {
   failures: { client: AiConnect; messages: FailureMessages };
 }
 
-// The visitor's message: the text, then the attachments as the account that answers reads them.
-async function askedMessage(question: AskedQuestion, context: SendContext): Promise<ChatMessage> {
+// The visitor's message: the text, then the attachments as the account that answers reads them. A question
+// stopped while its files were read writes nothing, since the last turn may by then be another question's.
+async function askedMessage(question: AskedQuestion, context: SendContext, signal: AbortSignal): Promise<ChatMessage> {
   if (question.attachments.length === 0) {
     return { role: 'user', content: question.text };
   }
   const { parts, unread } = await partsForModel(question.attachments, context.connection.reads ?? UNKNOWN_READS);
+  signal.throwIfAborted();
   if (unread) {
     context.setTurns((current) => updateLast(current, (turn) => ({ ...turn, unread })));
   }
@@ -185,13 +189,17 @@ async function sendQuestion(question: AskedQuestion, context: SendContext): Prom
   const run: QuestionRun = { session: connection.session, tools, guard, transcript, controller, setTurns,
     asked: { role: 'user', content: question.text } };
   try {
-    run.asked = await askedMessage(question, context);
+    run.asked = await askedMessage(question, context, controller.signal);
     await answerQuestion(run);
   } catch (reason) {
+    // A stopped question writes nothing more, its guard's safe answer included: after `reset`, or a question
+    // sent while it ran, the last turn is no longer its own. An answer the site stopped ends without an error.
+    if (controller.signal.aborted) {
+      return;
+    }
     if (reason instanceof GuardStop) {
       showStop(reason, run, copy);
-    } else if (!controller.signal.aborted) {
-      // An answer the site stopped itself ends without an error.
+    } else {
       setFailure(answerFailure(reason, connection, failures));
     }
   } finally {
