@@ -1,6 +1,6 @@
-// A question the hook stopped, read from the hook itself: `useAiChat.ts` runs as a plain function on stand-ins of
-// React's state and of `useAiConnect`, so a test reads every turn the hook writes and the transcript it keeps,
-// which a server render does not show after it returns.
+// The hook's questions, read from the hook itself: `useAiChat.ts` runs as a plain function on stand-ins of React's
+// state and of `useAiConnect`, so a test reads every turn the hook writes and the transcript it keeps, which a
+// server render does not show after it returns.
 
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
